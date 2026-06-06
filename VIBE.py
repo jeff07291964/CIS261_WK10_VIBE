@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # Jeffery Woodruff
 # CIS261
 # WK10 VIBE Coding
