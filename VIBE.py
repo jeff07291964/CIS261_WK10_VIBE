@@ -1,256 +1,319 @@
-#Jeff Woodruff
-#CIS261
-#WK10 VIBE Coding
-
 #!/usr/bin/env python3
-"""
-VIBE - Student records manager
+# Jeffery Woodruff
+# CIS261
+# WK10 VIBE Coding
 
-Features:
-- Add / remove students
-- Record test scores
-- Compute averages and letter grades
-- Persist data to `students.json`
-
-Usage: run `python VIBE.py` for interactive menu or `python VIBE.py --demo` to run a short demo.
-"""
-
-import json
+import os
 import sys
-from typing import Dict, List
+from dataclasses import dataclass, field
+from typing import List, Optional, Tuple
 
-STUDENTS_FILE = "students.json"
-
-
-def load_students() -> Dict[str, Dict]:
-    try:
-        with open(STUDENTS_FILE, "r", encoding="utf-8") as f:
-            raw = json.load(f)
-            if not isinstance(raw, dict):
-                print("Warning: students.json malformed, starting fresh.")
-                return {}
-
-            clean = {}
-            for k, v in raw.items():
-                if not isinstance(v, dict):
-                    print(f"Skipping invalid record for {k}")
-                    continue
-
-                name = v.get("name")
-                sid = v.get("id")
-                scores = v.get("scores", [])
-                if not name or not sid or not isinstance(scores, list):
-                    print(f"Skipping incomplete record for {k}")
-                    continue
-
-                cleaned_scores = []
-                for s in scores:
-                    try:
-                        cleaned_scores.append(float(s))
-                    except Exception:
-                        pass
-
-                if len(cleaned_scores) != 3:
-                    print(f"Skipping {k}: requires exactly 3 valid scores")
-                    continue
-
-                clean[k] = {"name": name, "id": str(sid), "scores": cleaned_scores}
-            return clean
-    except FileNotFoundError:
-        return {}
+DATA_FILE = "student_grades.txt"
+FIELD_SEPARATOR = "|"
+print("=" *60)
+print("Welcome to the student grade management system!")
+print("=" * 60)
 
 
-def save_students(data: Dict[str, Dict]):
-    with open(STUDENTS_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
 
+print("=" * 60)
+print("Student Grade Calculator")
+print("=" *60)
+@dataclass
+class Student:
+    name: str
+    student_id: str
+    test1: float
+    test2: float
+    test3: float
+    average: float = field(init=False)
+    grade: str = field(init=False)
 
-def add_student(data: Dict[str, Dict], name: str, student_id: str, scores: List[float]) -> tuple[bool, str]:
-    key = name.strip()
-    sid = student_id.strip()
-    if not key:
-        return False, "Empty student name"
-    if not sid:
-        return False, "Empty student ID"
-    if key in data:
-        return False, "Student name already exists"
+    def __post_init__(self):
+        self.recalculate()
 
-    for s in data.values():
-        if s.get("id") == sid:
-            return False, "Student ID already in use"
+    def recalculate(self) -> None:
+        self.average = round((self.test1 + self.test2 + self.test3) / 3.0, 2)
+        self.grade = calculate_grade(self.average)
 
-    if not validate_scores(scores):
-        return False, "Scores must be exactly three numbers between 0 and 100"
+    def to_record(self) -> str:
+        return FIELD_SEPARATOR.join(
+            [
+                self.name,
+                self.student_id,
+                f"{self.test1:.2f}",
+                f"{self.test2:.2f}",
+                f"{self.test3:.2f}",
+                f"{self.average:.2f}",
+                self.grade,
+            ]
+        )
 
-    data[key] = {"name": key, "id": sid, "scores": [float(s) for s in scores]}
-    return True, ""
-
-
-def remove_student(data: Dict[str, Dict], name: str) -> bool:
-    return data.pop(name, None) is not None
-
-
-def set_scores(data: Dict[str, Dict], name: str, scores: List[float]) -> tuple[bool, str]:
-    if name not in data:
-        return False, "Student not found"
-    if not validate_scores(scores):
-        return False, "Scores must be exactly three numbers between 0 and 100"
-
-    data[name]["scores"] = [float(s) for s in scores]
-    return True, ""
-
-
-def validate_scores(scores: List[float]) -> bool:
-    if not isinstance(scores, list) or len(scores) != 3:
-        return False
-    for s in scores:
+    @staticmethod
+    def from_record(record: str) -> Optional["Student"]:
+        parts = record.strip().split(FIELD_SEPARATOR)
+        if len(parts) != 7:
+            return None
         try:
-            val = float(s)
-        except Exception:
-            return False
-        if val < 0 or val > 100:
-            return False
-    return True
+            name = parts[0].strip()
+            student_id = parts[1].strip()
+            test1 = float(parts[2])
+            test2 = float(parts[3])
+            test3 = float(parts[4])
+        except ValueError:
+            return None
+
+        if not name or not student_id:
+            return None
+
+        student = Student(name=name, student_id=student_id, test1=test1, test2=test2, test3=test3)
+        return student
 
 
-def average(scores: List[float]) -> float:
-    if not scores:
-        return 0.0
-    return sum(scores) / len(scores)
-
-
-def letter_grade(avg: float) -> str:
-    if avg >= 90:
+def calculate_grade(average: float) -> str:
+    if average >= 90:
         return "A"
-    if avg >= 80:
+    if average >= 80:
         return "B"
-    if avg >= 70:
+    if average >= 70:
         return "C"
-    if avg >= 60:
+    if average >= 60:
         return "D"
     return "F"
 
 
-def list_students(data: Dict[str, Dict]):
-    if not data:
-        print("No students recorded.")
+def load_students(filename: str = DATA_FILE) -> List[Student]:
+    students: List[Student] = []
+    if not os.path.exists(filename):
+        return students
+
+    try:
+        with open(filename, "r", encoding="utf-8") as file:
+            for line_number, line in enumerate(file, start=1):
+                line = line.strip()
+                if not line:
+                    continue
+                student = Student.from_record(line)
+                if student is None:
+                    print(f"Skipping invalid record on line {line_number}: {line}")
+                    continue
+                students.append(student)
+    except OSError as error:
+        print(f"Error reading {filename}: {error}")
+    return students
+
+
+def save_students(students: List[Student], filename: str = DATA_FILE) -> bool:
+    try:
+        with open(filename, "w", encoding="utf-8") as file:
+            for student in students:
+                file.write(student.to_record() + "\n")
+        return True
+    except OSError as error:
+        print(f"Error writing to {filename}: {error}")
+        return False
+
+
+def prompt_scores() -> Optional[Tuple[float, float, float]]:
+    raw = input("Enter three test scores separated by spaces or commas: ").strip()
+    if not raw:
+        print("No scores entered.")
+        return None
+
+    tokens = [token.strip() for token in raw.replace(",", " ").split() if token.strip()]
+    if len(tokens) != 3:
+        print("Please enter exactly three scores.")
+        return None
+
+    scores: List[float] = []
+    for token in tokens:
+        try:
+            value = float(token)
+        except ValueError:
+            print(f"Invalid score '{token}'. Scores must be numbers.")
+            return None
+        if value < 0 or value > 100:
+            print(f"Score {value} is out of range. Must be 0-100.")
+            return None
+        scores.append(value)
+
+    return scores[0], scores[1], scores[2]
+
+
+def prompt_score_updates(student: Student) -> Optional[Tuple[float, float, float]]:
+    print("Enter new scores, or press Enter to keep the current score.")
+    values = []
+    for label, current in [("Test 1", student.test1), ("Test 2", student.test2), ("Test 3", student.test3)]:
+        raw = input(f"{label} [{current:.2f}]: ").strip()
+        if raw == "":
+            values.append(current)
+            continue
+        try:
+            value = float(raw)
+        except ValueError:
+            print(f"Invalid score '{raw}'. Scores must be numbers.")
+            return None
+        if value < 0 or value > 100:
+            print(f"Score {value} is out of range. Must be 0-100.")
+            return None
+        values.append(value)
+
+    return values[0], values[1], values[2]
+
+
+def find_student(students: List[Student], name: str) -> Optional[Student]:
+    needle = name.strip().lower()
+    if not needle:
+        return None
+    for student in students:
+        if student.name.lower() == needle:
+            return student
+    return None
+
+
+def display_students(students: List[Student]) -> None:
+    if not students:
+        print("No students available.")
         return
-    for key, s in sorted(data.items()):
-        avg = average(s.get("scores", []))
-        scores = s.get("scores", [])
+
+    header = (
+        f"{'Name':<15} | {'ID':<10} | {'Test 1':>7} | {'Test 2':>7} | {'Test 3':>7} | {'Avg':>7} | {'Grade':>5}"
+    )
+    print(header)
+    print("-" * len(header))
+    for student in students:
         print(
-            f"{s['name']} (ID: {s.get('id','')}) - avg={avg:.2f} grade={letter_grade(avg)} tests={scores}"
+            f"{student.name:<15} | {student.student_id:<10} | {student.test1:7.2f} | {student.test2:7.2f} | {student.test3:7.2f} | {student.average:7.2f} | {student.grade:>5}"
         )
 
 
-def view_student(data: Dict[str, Dict], name: str):
-    s = data.get(name)
-    if not s:
+def class_statistics(students: List[Student]) -> None:
+    if not students:
+        print("No students available.")
+        return
+
+    averages = [student.average for student in students]
+    highest = max(students, key=lambda s: s.average)
+    lowest = min(students, key=lambda s: s.average)
+    class_avg = round(sum(averages) / len(averages), 2)
+
+    grade_counts = {"A": 0, "B": 0, "C": 0, "D": 0, "F": 0}
+    for student in students:
+        if student.grade in grade_counts:
+            grade_counts[student.grade] += 1
+        else:
+            grade_counts["F"] += 1
+
+    print(f"Class average: {class_avg:.2f}")
+    print(f"Highest average: {highest.name} ({highest.average:.2f})")
+    print(f"Lowest average: {lowest.name} ({lowest.average:.2f})")
+    print("Grade distribution:")
+    print(f"  A: {grade_counts['A']}  B: {grade_counts['B']}  C: {grade_counts['C']}  D: {grade_counts['D']}  F: {grade_counts['F']}")
+
+
+def add_student(students: List[Student]) -> None:
+    name = input("Student name: ").strip()
+    if not name:
+        print("Student name cannot be empty.")
+        return
+
+    student_id = input("Student ID: ").strip()
+    if not student_id:
+        print("Student ID cannot be empty.")
+        return
+
+    if find_student(students, name) is not None:
+        print("A student with that name already exists.")
+        return
+
+    if any(student.student_id == student_id for student in students):
+        print("A student with that ID already exists.")
+        return
+
+    scores = prompt_scores()
+    if scores is None:
+        return
+
+    test1, test2, test3 = scores
+    student = Student(name=name, student_id=student_id, test1=test1, test2=test2, test3=test3)
+    students.append(student)
+    print(f"Added {student.name}.")
+
+
+def add_scores_to_student(students: List[Student]) -> None:
+    name = input("Student name: ").strip()
+    student = find_student(students, name)
+    if student is None:
         print("Student not found.")
         return
 
-    scores = s.get("scores", [])
-    avg = average(scores)
-    print(f"Name: {s['name']}")
-    print(f"ID: {s.get('id','')}")
-    if len(scores) >= 3:
-        print(f"Test1: {scores[0]}  Test2: {scores[1]}  Test3: {scores[2]}")
-    else:
-        print(f"Scores: {scores}")
-    print(f"Average: {avg:.2f}")
-    print(f"Letter grade: {letter_grade(avg)}")
+    print("Current scores:", f"{student.test1:.2f}, {student.test2:.2f}, {student.test3:.2f}")
+    scores = prompt_score_updates(student)
+    if scores is None:
+        return
+
+    student.test1, student.test2, student.test3 = scores
+    student.recalculate()
+    print(f"Updated scores for {student.name}.")
 
 
-def prompt_scores(expected: int = 3) -> List[float]:
-    raw = input(f"Enter {expected} scores separated by spaces or commas: ").strip()
-    if not raw:
-        return []
+def search_student(students: List[Student]) -> None:
+    name = input("Search name: ").strip()
+    student = find_student(students, name)
+    if student is None:
+        print("Student not found.")
+        return
 
-    parts = [p.strip() for p in raw.replace(",", " ").split()]
-    scores: List[float] = []
-    for p in parts:
-        try:
-            val = float(p)
-            if val < 0 or val > 100:
-                print(f"Score out of range (0-100): {p}")
-                continue
-            scores.append(val)
-        except ValueError:
-            print(f"Skipping invalid score: {p}")
-
-    if len(scores) != expected:
-        print(f"Expected {expected} valid scores; got {len(scores)}")
-    return scores
+    print("Found student:")
+    print(
+        f"Name: {student.name}\nID: {student.student_id}\nTest 1: {student.test1:.2f}\nTest 2: {student.test2:.2f}\nTest 3: {student.test3:.2f}\nAverage: {student.average:.2f}\nGrade: {student.grade}"
+    )
 
 
-def demo():
-    data: Dict[str, Dict] = {}
-    add_student(data, "Alice", "A001", [95, 87, 92])
-    add_student(data, "Bob", "B002", [78, 82, 85])
-    save_students(data)
-    print("Demo data written to students.json")
-    list_students(data)
+def save_records_to_text(students: List[Student]) -> None:
+    if save_students(students):
+        print(f"All student records saved to {DATA_FILE}.")
 
 
-def main():
-    data = load_students()
+def main() -> None:
+    students = load_students()
+    print(f"Loaded {len(students)} students from {DATA_FILE}.")
+
     while True:
         print("\nStudent Records - Menu")
         print("1) List students")
-        print("2) Add student")
-        print("3) Remove student")
-        print("4) Add scores to student")
-        print("5) View student")
-        print("6) Save and exit")
+        print("2) Add new student record")
+        print("3) Add or update test scores for student")
+        print("4) Class statistics")
+        print("5) Search student by name")
+        print("6) Save all student records")
         print("0) Exit without saving")
+        print("(Type ESC or esc to exit)")
         choice = input("Choose an option: ").strip()
-        if choice == "1":
-            list_students(data)
-        elif choice == "2":
-            name = input("Student name: ").strip()
-            sid = input("Student ID: ").strip()
-            print("Enter three test scores:")
-            scores = prompt_scores()
-            ok, msg = add_student(data, name, sid, scores)
-            if ok:
-                print("Student added.")
-            else:
-                print(f"Failed to add: {msg}")
-        elif choice == "3":
-            name = input("Student name to remove: ").strip()
-            if remove_student(data, name):
-                print("Removed.")
-            else:
-                print("Not found.")
-        elif choice == "4":
-            name = input("Student name: ").strip()
-            if name not in data:
-                print("Student not found.")
-                continue
-            print("Enter three test scores to set (will replace existing):")
-            scores = prompt_scores()
-            ok, msg = set_scores(data, name, scores)
-            if ok:
-                print("Scores set.")
-            else:
-                print(f"Failed to set scores: {msg}")
-        elif choice == "5":
-            name = input("Student name: ").strip()
-            view_student(data, name)
-        elif choice == "6":
-            save_students(data)
-            print("Saved. Exiting.")
+        if choice == "\x1b" or choice.lower() == "esc":
+            print("Exiting without saving.")
             break
+        if choice == "1":
+            display_students(students)
+        elif choice == "2":
+            add_student(students)
+        elif choice == "3":
+            add_scores_to_student(students)
+        elif choice == "4":
+            class_statistics(students)
+        elif choice == "5":
+            search_student(students)
+        elif choice == "6":
+            save_records_to_text(students)
         elif choice == "0":
             print("Exiting without saving.")
             break
         else:
-            print("Unknown option")
+            print("Unknown option. Please choose a valid menu number.")
 
 
 if __name__ == "__main__":
-    if "--demo" in sys.argv:
-        demo()
-        sys.exit(0)
-    main()
-
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nExiting without saving.")
